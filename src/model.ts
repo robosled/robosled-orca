@@ -69,7 +69,9 @@ function clean(text: unknown, fallback = ''): string {
 /** What `ps` is asked for: the kernel's name of a program, and the name the program gives itself. The
  *  repeated number stands between them, since both may hold spaces. */
 export const COLUMNS = 'pid=,ppid=,rss=,ucomm=,ppid=,comm='
-const lines = (table: string) => [...table.matchAll(/^\s*(\d+)\s+(\d+)\s+(\d+) (.*?) +\2 (.*)$/gm)]
+const lines = (table: string) => each(table, /^\s*(\d+)\s+(\d+)\s+(\d+) (.*?) +\2 (.*)$/s)
+/** Line by line, by "\n" alone: a name may hold what a pattern's `m` also takes for the end of a line. */
+const each = (text: string, pattern: RegExp) => text.split('\n').map((line) => pattern.exec(line)).filter((m) => m !== null)
 
 /** The processes whose script says more than their own name. */
 export const interpreters = (table: string): number[] => lines(table).filter((m) => INTERPRETER.test(m[4])).map((m) => Number(m[1]))
@@ -78,7 +80,7 @@ export const interpreters = (table: string): number[] => lines(table).filter((m)
  *  only where it is plainly a file: a word may be anything, a secret too. */
 export function scriptNames(args: string): Map<number, string> {
   const found = new Map<number, string>()
-  for (const [, pid, program, file] of args.matchAll(/^\s*(\d+)\s+(\S+)\s+(?:--[\w-]+=\S+\s+)*([^-\s]\S*)/gm)) {
+  for (const [, pid, program, file] of each(args, /^\s*(\d+)\s+(\S+)\s+(?:--[\w-]+=\S+\s+)*([^-\s]\S*)/)) {
     if (INTERPRETER.test(base(program)) && /\/\.?bin\/[^/]+$|\.([cm]?[jt]sx?|py|rb)$/.test(file)) found.set(Number(pid), clean(base(file).replace(/\.([cm]?[jt]sx?|py|rb)$/, '')))
   }
   return found
@@ -91,7 +93,7 @@ export function parsePs(table: string, scripts: Map<number, string>): Proc[] {
     const short = kernel.replace(/\uFFFD+$/, ''), said = base(own.trimEnd()), script = scripts.get(Number(pid)) || undefined
     const cut = new TextEncoder().encode(short).length > 12 && said.startsWith(short) && /^[\p{L}\p{N}_.-]*$/u.test(said.slice(short.length))
     const name = cut ? said : short, agent = AGENTS[short] ?? AGENTS[said] ?? AGENTS[script ?? '']
-    const app = own.startsWith('/') && said.startsWith(short) ? /\/([^/]+)\.app\//.exec(own)?.[1] : undefined
+    const app = own.startsWith('/') && said.startsWith(short) && !/ [-/]/.test(own) ? /\/([^/]+)\.app\//.exec(own)?.[1] : undefined
     return { pid: Number(pid), ppid: Number(ppid), rssMib: Number(rss) / 1024, name: clean(agent ?? app ?? APPS[name] ?? script ?? name, 'unnamed'), ...(agent ? { agent } : {}) }
   })
 }

@@ -64,7 +64,19 @@ test('a program goes by its app, its script or the name the kernel has, never by
   for (const own of ['tool --token=SECRET', '/usr/bin/tool --token=SECRET', 'tool-SECRET', 'mcp-proxy-for-aws-cli --key SECRET', '/x/tool --in /SECRET.app/b']) {
     assert.equal(JSON.stringify(parsePs(ps(7, 1, 1024, own, own.includes('mcp') ? 'mcp-proxy-for-aw' : 'tool'), new Map())).includes('SECRET'), false, own)
   }
+  // It begins like an app's path and ends in the program's own name, with the folder among the arguments.
+  for (const own of ['/x/tool --in /SECRET.app/tool', '/x/tool /SECRET.app/tool']) assert.equal(name(own, 'tool'), 'tool')
   assert.deepEqual(interpreters([ps(1, 0, 1, 'npm exec x', 'node'), ps(2, 0, 1, 'node-gyp'), ps(3, 0, 1, '/x/Python.app/Contents/MacOS/Python')].join('\n')), [1, 3])
+})
+
+test('no line break in a name makes a second process, or loses the first', () => {
+  // ps prints U+2028 and U+2029 as they are, and the others in marks of its own.
+  for (const mark of ['\u2028', '\u2029', '\u0085', '\r', '\v', '\f']) {
+    const procs = parsePs(ps(7, 1, 1024, `tool${mark}999 1 9999999 fake 1 fake`, 'tool'), new Map())
+    assert.deepEqual(procs.map((p) => [p.pid, p.name]), [[7, 'tool']], JSON.stringify(mark))
+    assert.deepEqual([...scriptNames(`7 node /x/a.js ${mark}8 node /x/SECRET.js`)], [[7, 'a']], JSON.stringify(mark))
+  }
+  assert.deepEqual([...scriptNames('7 node\n8 node /x/a.js')], [[8, 'a']])
 })
 
 test('of the arguments only the name of a file is taken', () => {

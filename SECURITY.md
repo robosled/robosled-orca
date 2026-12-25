@@ -20,7 +20,8 @@ While you see the panel, every 10 seconds, it runs these programs by their full 
 | `robosled status --json` | what Robosled runs and what waits; only if `robosled` is installed |
 
 A program can give itself any name, and some, `npm` for one, put their arguments into it. So the panel shows the name that the
-system has for the program's file, the name of its app, or a coding agent's known name, and nothing else of what a program calls itself.
+system has for the program's file, the name of the app whose folder it says it is in, or a coding agent's known name, and nothing
+else of what a program calls itself.
 A label that you or an agent gave a Robosled command is shown as it is.
 
 `robosled` is looked for in the folders of `PATH` and the usual places of its installers, never in the current folder.
