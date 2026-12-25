@@ -5,7 +5,7 @@
   "id": "what-uses-my-ram",
   "name": "What Uses My RAM",
   "version": "0.1.0",
-  "description": "Which agent, command and app uses this computer's memory now, by project, and what waits for memory and why. Read-only; works without Robosled, and shows its running and waiting commands with it.",
+  "description": "Which agent, command and app uses this Mac's memory now, by project, and what waits for memory and why. Read-only, macOS only; works without Robosled, and with it shows the commands that run and wait.",
   "author": {
     "name": "robosled"
   },

@@ -1,9 +1,9 @@
 // What the panel shows, from what the system and Robosled answer. No input or output here.
 
 export type Level = 'normal' | 'tight' | 'critical'
-/** `compressedMib`: what memory squeezed by a Mac takes; no app's own figure has it. */
-export type Memory = { totalMib: number; usedMib: number; swapMib: number; compressedMib?: number; level: Level }
-export type Proc = { pid: number; ppid: number; rssMib: number; path: string; script?: string }
+/** `compressedMib`: what the memory takes that the Mac has squeezed; no app's own figure has it. */
+export type Memory = { totalMib: number; usedMib: number; swapMib: number; compressedMib: number; level: Level }
+export type Proc = { pid: number; ppid: number; rssMib: number; name: string; agent?: string }
 export type RobosledAnswer = { state: 'absent' | 'silent' } | { state: 'ok'; status: unknown }
 export type Reading = {
   procs: Proc[]
@@ -18,8 +18,8 @@ export type View = {
   usedMib: number
   swapMib: number
   level: Level
-  /** What Robosled would give a new command now; undefined without it. */
-  freeMib?: number
+  /** The most a new command could start with now, 0 when it would wait; undefined without Robosled. */
+  admitsMib?: number
   jobs: Row[]
   waiting: Row[]
   sent: Row[]
@@ -40,8 +40,7 @@ const APPS: Record<string, string> = {
   'com.apple.WebKit.WebContent': 'Web pages in Safari and other apps',
   mds_stores: 'Spotlight', mds: 'Spotlight', mdworker_shared: 'Spotlight', mdworker: 'Spotlight'
 }
-/** Programs that run a script, whose name says more than their own. */
-export const INTERPRETER = /^(node|bun|deno|python[\d.]*|ruby)$/i
+const INTERPRETER = /^(node|bun|deno|python[\d.]*|ruby)$/i
 
 /** GB and MB as Activity Monitor counts them: 1 GB is 1024 MB. */
 export function size(mib: number): string {
@@ -58,7 +57,7 @@ export function duration(seconds: number): string {
   return `${Math.floor(h / 24)} d`
 }
 
-export const base = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
+const base = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 
 /** One line, without control characters or marks that turn the text around. */
 function clean(text: unknown, fallback = ''): string {
@@ -67,22 +66,33 @@ function clean(text: unknown, fallback = ''): string {
   return (line.length > 80 ? `${line.slice(0, 79)}…` : line) || fallback
 }
 
-/** `ps -o pid=,ppid=,rss=,comm=`, and `pid=,args=` for the script an interpreter runs. Of the
- *  arguments only that file's name is kept: the rest may hold a secret. */
-export function parsePs(table: string, args: string): Proc[] {
-  const scripts = new Map<number, string>()
-  for (const line of args.split('\n')) {
-    const [, pid, program, rest] = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line) ?? []
-    if (!pid || !INTERPRETER.test(base(program))) continue
-    // Only `--name=value` options may stand before it: another one's value could be anything.
-    const script = /^(?:--[\w-]+=\S+\s+)*([^-\s]\S*)/.exec(rest)?.[1]
-    if (script) scripts.set(Number(pid), clean(base(script).replace(/\.(c|m)?(js|ts)x?$|\.py$|\.rb$/, '')))
+/** What `ps` is asked for: the kernel's name of a program, and the name the program gives itself. The
+ *  repeated number stands between them, since both may hold spaces. */
+export const COLUMNS = 'pid=,ppid=,rss=,ucomm=,ppid=,comm='
+const lines = (table: string) => [...table.matchAll(/^\s*(\d+)\s+(\d+)\s+(\d+) (.*?) +\2 (.*)$/gm)]
+
+/** The processes whose script says more than their own name. */
+export const interpreters = (table: string): number[] => lines(table).filter((m) => INTERPRETER.test(m[4])).map((m) => Number(m[1]))
+
+/** The script each interpreter runs, from `ps -o pid=,args=`. Of the arguments only that file's name is kept, and
+ *  only where it is plainly a file: a word may be anything, a secret too. */
+export function scriptNames(args: string): Map<number, string> {
+  const found = new Map<number, string>()
+  for (const [, pid, program, file] of args.matchAll(/^\s*(\d+)\s+(\S+)\s+(?:--[\w-]+=\S+\s+)*([^-\s]\S*)/gm)) {
+    if (INTERPRETER.test(base(program)) && /\/\.?bin\/[^/]+$|\.([cm]?[jt]sx?|py|rb)$/.test(file)) found.set(Number(pid), clean(base(file).replace(/\.([cm]?[jt]sx?|py|rb)$/, '')))
   }
-  return table.split('\n').flatMap((line) => {
-    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line)
-    if (!m) return []
-    const script = scripts.get(Number(m[1]))
-    return [{ pid: Number(m[1]), ppid: Number(m[2]), rssMib: Number(m[3]) / 1024, path: m[4], ...(script ? { script } : {}) }]
+  return found
+}
+
+/** A program can call itself anything, its arguments included (npm does). So what it says is used only for
+ *  its app's folder, an agent's exact name, or the end of a name that the kernel cut at 16 bytes. */
+export function parsePs(table: string, scripts: Map<number, string>): Proc[] {
+  return lines(table).map(([, pid, ppid, rss, kernel, own]) => {
+    const short = kernel.replace(/\uFFFD+$/, ''), said = base(own.trimEnd()), script = scripts.get(Number(pid)) || undefined
+    const cut = new TextEncoder().encode(short).length > 12 && said.startsWith(short) && /^[\p{L}\p{N}_.-]*$/u.test(said.slice(short.length))
+    const name = cut ? said : short, agent = AGENTS[short] ?? AGENTS[said] ?? AGENTS[script ?? '']
+    const app = own.startsWith('/') && said.startsWith(short) ? /\/([^/]+)\.app\//.exec(own)?.[1] : undefined
+    return { pid: Number(pid), ppid: Number(ppid), rssMib: Number(rss) / 1024, name: clean(agent ?? app ?? APPS[name] ?? script ?? name, 'unnamed'), ...(agent ? { agent } : {}) }
   })
 }
 
@@ -95,20 +105,10 @@ export function parseVmStat(text: string): { usedMib: number; compressedMib: num
   return Number.isFinite(used * page) ? { usedMib: (used * page) / 1048576, compressedMib: (compressed * page) / 1048576 } : undefined
 }
 
-export function parseMeminfo(text: string): Memory | undefined {
-  const mib = (name: string) => Number(new RegExp(`^${name}:\\s+(\\d+) kB`, 'm').exec(text)?.[1]) / 1024
-  const total = mib('MemTotal'), available = mib('MemAvailable'), swap = mib('SwapTotal') - mib('SwapFree')
-  if (!Number.isFinite(total + available)) return undefined
-  const share = available / total
-  return { totalMib: total, usedMib: total - available, swapMib: swap || 0, level: share < 0.04 ? 'critical' : share < 0.1 ? 'tight' : 'normal' }
-}
-
 /** The project a folder belongs to, by name; a worktree kept inside a project is that project's. */
 export function projectOf(folder: string | undefined): string | undefined {
   return clean(base((folder ?? '').replace(/\/\.[\w-]+\/worktrees\/.*$/, '').replace(/\/+$/, ''))) || undefined
 }
-
-const agentName = (p: Proc): string | undefined => AGENTS[base(p.path)] ?? (p.script ? AGENTS[p.script] : undefined)
 
 /** Each process that an agent is or started, with the outermost agent above it. */
 export function agentSessions(procs: Proc[]): Map<number, Proc> {
@@ -119,16 +119,11 @@ export function agentSessions(procs: Proc[]): Map<number, Proc> {
     const seen = new Set<number>()
     for (let q: Proc | undefined = p; q && !seen.has(q.pid); q = byPid.get(q.ppid)) {
       seen.add(q.pid)
-      if (agentName(q)) root = q
+      if (q.agent) root = q
     }
     if (root) found.set(p.pid, root)
   }
   return found
-}
-
-function appName(p: Proc): string {
-  const app = /\/([^/]+)\.app\//.exec(p.path)?.[1], name = base(p.path)
-  return clean(app ?? APPS[name] ?? p.script ?? name, 'unnamed')
 }
 
 type Hold = { name: string; label: unknown; pid: number; held_for_s: number; need_mib: number; footprint_mib: number; quiet?: boolean; container?: boolean }
@@ -136,7 +131,7 @@ type Ticket = { name: string; label: unknown; pid: number; need_mib: number; wai
 type Sent = { id: string; label: unknown; host: unknown; asking?: boolean }
 type Status = {
   holds: Hold[]; tickets: Ticket[]; sent: Sent[]; watch?: { level?: string }
-  mem: { free_mib: number; machine_mib: number; headroom_mib: number } | null
+  mem: { free_mib: number; admits_mib: number; machine_mib: number; headroom_mib: number } | null
 }
 
 /** The document of `robosled status --json` when it has what the rows need; Robosled may add keys. */
@@ -145,7 +140,7 @@ function readable(raw: unknown): Status | undefined {
   const all = (list: unknown, id: string, numbers: string[]): boolean =>
     Array.isArray(list) && list.every((x) => typeof x?.[id] === 'string' && numbers.every((n) => Number.isFinite(x[n])))
   if (d?.schema !== 1 || !all(d.holds, 'name', ['pid', 'held_for_s', 'need_mib', 'footprint_mib']) || !all(d.tickets, 'name', ['pid', 'need_mib', 'waited_s'])) return undefined
-  const m = d.mem as Status['mem'], mem = m && [m.free_mib, m.machine_mib, m.headroom_mib].every(Number.isFinite) ? m : null
+  const m = d.mem as Status['mem'], mem = m && [m.free_mib, m.admits_mib, m.machine_mib, m.headroom_mib].every(Number.isFinite) ? m : null
   // `sent` came with a later 1.x.
   return { ...(d as unknown as Status), mem, sent: all(d.sent, 'id', []) ? (d.sent as Sent[]) : [] }
 }
@@ -155,13 +150,13 @@ const list = (...parts: (string | false | undefined)[]): string => parts.filter(
 export function view(r: Reading): View {
   const status = r.robosled.state === 'ok' ? readable(r.robosled.status) : undefined
   const sessions = agentSessions(r.procs)
-  const agentOf = (pid: number) => { const root = sessions.get(pid); return root && agentName(root) }
+  const agentOf = (pid: number) => sessions.get(pid)?.agent
   const command = (label: unknown) => clean(label, 'a command')
 
   const jobs = (status?.holds ?? []).map((h): Row => ({
-    key: h.name, title: command(h.label), ...(h.container ? {} : { mib: h.footprint_mib }),
-    detail: list(agentOf(h.pid), duration(h.held_for_s), h.quiet && 'runs alone',
-      h.container ? `in containers · ${size(h.need_mib)} set aside` : h.need_mib > h.footprint_mib && `may use up to ${size(h.need_mib)}`)
+    key: h.name, title: command(h.label), mib: h.footprint_mib,
+    detail: list(agentOf(h.pid), duration(h.held_for_s), h.quiet && 'runs alone', h.container && 'without its containers',
+      h.need_mib > h.footprint_mib && `may use up to ${size(h.need_mib)}`)
   }))
 
   const free = status?.mem?.free_mib, alone = status?.holds.find((h) => h.quiet)
@@ -189,7 +184,7 @@ export function view(r: Reading): View {
   for (const p of r.procs) {
     if (inJob(p)) continue
     const root = sessions.get(p.pid), project = root && projectOf(r.cwds[root.pid])
-    const title = root ? `${agentName(root)}${project ? ` in ${project}` : ''}` : appName(p), groups = root ? agents : apps
+    const title = root ? `${root.agent}${project ? ` in ${project}` : ''}` : p.name, groups = root ? agents : apps
     const g = groups.get(title) ?? { mib: 0, roots: new Set<number>() }
     g.mib += p.rssMib
     if (root) g.roots.add(root.pid)
@@ -201,21 +196,21 @@ export function view(r: Reading): View {
     const left = sorted.slice(top.length).reduce((sum, [, g]) => sum + g.mib, 0)
     return top.map(([title, g]): Row => ({
       key: title, title, mib: Math.round(g.mib),
-      detail: list(g.roots.size > 1 && `${g.roots.size} sessions`, g.largest && g.largest.rssMib >= 100 && `largest: ${appName(g.largest)} ${size(g.largest.rssMib)}`)
+      detail: list(g.roots.size > 1 && `${g.roots.size} sessions`, g.largest && g.largest.rssMib >= 100 && `largest: ${g.largest.name} ${size(g.largest.rssMib)}`)
     })).concat(left >= 100 ? { key: '/others', title: others, detail: '', mib: Math.round(left) } : [])
   }
   const agentRows = rows(agents, 'Other agents'), appRows = rows(apps, 'Smaller programs')
 
   const usedMib = status?.mem ? status.mem.machine_mib - status.mem.headroom_mib : r.memory.usedMib
   const named = [...jobs, ...agentRows, ...appRows].reduce((sum, row) => sum + (row.mib ?? 0), 0)
-  // Programs share memory, and each counts it: together they can come to more than is in use.
-  const unnamed = Math.max(0, usedMib - named), compressed = Math.min(unnamed, r.memory.compressedMib ?? 0)
+  // Programs count what they share, and files they read: together they can come to more than is in use.
+  const unnamed = Math.max(0, usedMib - named), compressed = Math.min(unnamed, r.memory.compressedMib)
   const rest: Row[] = [
     { key: 'compressed', title: 'Compressed memory', detail: 'of all apps and agents, squeezed to make room', mib: Math.round(compressed) },
     { key: 'system', title: 'The system', detail: '', mib: Math.round(unnamed - compressed) }
   ].filter((row) => row.mib >= 100)
   return {
-    totalMib: status?.mem?.machine_mib ?? r.memory.totalMib, usedMib, swapMib: r.memory.swapMib, level: r.memory.level, ...(free === undefined ? {} : { freeMib: free }),
+    totalMib: status?.mem?.machine_mib ?? r.memory.totalMib, usedMib, swapMib: r.memory.swapMib, level: r.memory.level, ...(status?.mem ? { admitsMib: status.mem.admits_mib } : {}),
     jobs, waiting, sent, agents: agentRows, apps: appRows, rest,
     robosled: r.robosled.state === 'ok' ? (status ? 'ok' : 'unreadable') : r.robosled.state
   }

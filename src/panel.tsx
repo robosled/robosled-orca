@@ -5,28 +5,32 @@ import './protocol.ts'
 const shown = atom<View | null>(null)
 const failure = atom('')
 
-/** After a request that failed: the worker may be gone, and then no `due` comes. */
-export const RETRY_MS = 15_000
+/** Without a `due` for so long after an answer or a failure, the worker is gone: asking starts it again. */
+export const LATE_MS = 20_000
 
 export function setup(ctx: PanelContext): void {
-  let retry: ReturnType<typeof setTimeout> | undefined
+  let late: ReturnType<typeof setTimeout> | undefined, asking = false
   const ask = async (): Promise<void> => {
-    clearTimeout(retry)
+    if (asking) return
+    asking = true
+    clearTimeout(late)
     try {
       const next = await plugin.request('reading', { look: read(ctx.visible) || read(shown) === null })
       if (next) set(shown, next)
       set(failure, '')
     } catch (error) {
       set(failure, error instanceof Error ? error.message : 'no answer')
-      if (!ctx.signal.aborted) retry = setTimeout(ask, RETRY_MS)
     }
+    asking = false
+    if (!ctx.signal.aborted) late = setTimeout(ask, LATE_MS)
   }
   ctx.subscriptions.push(plugin.on('due', ask))
   void ask()
 }
 
+/** The Mac's own memory pressure, not an amount: it can be normal with little free. */
 const LEVELS: Record<Level, [string, 'success' | 'warning' | 'danger']> = {
-  normal: ['Enough free', 'success'], tight: ['Tight', 'warning'], critical: ['Nearly full', 'danger']
+  normal: ['Normal', 'success'], tight: ['Tight', 'warning'], critical: ['Critical', 'danger']
 }
 
 function Line({ row, right }: { row: Row; right?: string }) {
@@ -51,7 +55,7 @@ function Section({ title, rows, right }: { title: string; rows: Row[]; right: (r
   )
 }
 
-const used = (row: Row) => (row.mib === undefined ? 'not measured' : row.mib === 0 ? 'starting' : size(row.mib))
+const used = (row: Row) => (row.mib ? size(row.mib) : 'starting')
 
 function About({ state }: { state: View['robosled'] }) {
   if (state === 'ok') return null
@@ -77,9 +81,9 @@ export default function Panel() {
           <Badge tone={tone}>{level}</Badge>
         </Box>
         <Progress label="Memory in use" labelHidden value={Math.min(100, Math.round((v.usedMib / v.totalMib) * 100))} />
-        {v.swapMib >= 100 || v.freeMib !== undefined ? (
+        {v.swapMib >= 100 || v.admitsMib !== undefined ? (
           <Text size="xs" muted>
-            {[v.freeMib !== undefined && `${size(v.freeMib)} free for the next command`, v.swapMib >= 100 && `${size(v.swapMib)} in swap`].filter(Boolean).join(' · ')}
+            {[v.admitsMib !== undefined && (v.admitsMib > 0 ? `${size(v.admitsMib)} free for the next command` : 'a new command would wait'), v.swapMib >= 100 && `${size(v.swapMib)} in swap`].filter(Boolean).join(' · ')}
           </Text>
         ) : null}
         {problem ? <Text size="xs" tone="warning">Not up to date: {problem}</Text> : null}

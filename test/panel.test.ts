@@ -43,16 +43,40 @@ test('a machine that cannot be read says so, and a later answer replaces it', as
   await view.unmount()
 })
 
-test('without an answer it asks again by itself, once', async () => {
+test('a worker that ends between two readings is asked again', async () => {
   mock.timers.enable({ apis: ['setTimeout'] })
   try {
     let asked = 0
-    const host = mockHost({ requests: { reading: () => { asked += 1; throw new Error('no worker') } } })
-    const view = await mount(panel, { host })
-    assert.equal(asked, 1)
-    await view.post('due', null) // the worker did answer, with an error: its call takes the timer's place
+    const answer = scenarios['with Robosled'].requests.reading
+    const view = await mount(panel, { host: mockHost({ requests: { reading: () => { asked += 1; if (asked > 1) throw new Error('the worker is gone'); return answer() } } }) })
+    mock.timers.tick(60_000) // and no `due` comes
+    await view.settled()
     assert.equal(asked, 2)
-    mock.timers.tick(panel.RETRY_MS)
+    assert.ok(view.find({ text: /Not up to date: the worker is gone/ }))
+    await view.unmount()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('with a command waiting, a new one is told to wait too', async () => {
+  const view = await open('with Robosled')
+  assert.equal(view.find({ text: /free for the next command/ }), null)
+  assert.ok(view.find({ text: /^a new command would wait/ }))
+  await view.unmount()
+})
+
+test('it asks once at a time, and without an answer again by itself', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    let asked = 0
+    const view = await mount(panel, { host: mockHost({ requests: { reading: () => { asked += 1; throw new Error('no worker') } } }) })
+    mock.timers.tick(panel.LATE_MS - 1)
+    await view.post('due', null) // it takes the place of the panel's own clock
+    mock.timers.tick(panel.LATE_MS - 1)
+    await view.settled()
+    assert.equal(asked, 2)
+    mock.timers.tick(1)
     await view.settled()
     assert.equal(asked, 3)
     await view.unmount()

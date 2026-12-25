@@ -2,24 +2,27 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  agentSessions, duration, parseMeminfo, parsePs, parseVmStat, projectOf, size, view,
+  agentSessions, duration, interpreters, parsePs, parseVmStat, projectOf, scriptNames, size, view,
   type Proc, type Reading
 } from '../src/model.ts'
 
 const GB = 1024
+/** A line of `ps`: the kernel's name, cut at 16, and what the program calls itself. */
+const ps = (pid: number, ppid: number, kib: number, own: string, kernel = own.slice(own.lastIndexOf('/') + 1).slice(0, 16)) =>
+  `${pid} ${ppid} ${kib} ${kernel.padEnd(16)} ${ppid} ${own}`
 const PS = [
-  '    1     0   20480 /sbin/launchd',
-  '  100     1  921600 /Applications/Orca.app/Contents/MacOS/Orca',
-  '  101   100  102400 /Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper',
-  '  200   100  409600 /Users/me/.local/bin/claude',
-  '  201   200    4096 /bin/zsh',
-  '  202   201    8192 /opt/homebrew/bin/robosled',
-  '  203   202 3145728 /opt/homebrew/bin/node',
-  '  204   200  716800 /opt/homebrew/bin/node',
-  '  300   100  307200 /opt/homebrew/bin/node',
-  '  400     1 2097152 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '  401   400 1048576 /Applications/Google Chrome.app/Contents/Frameworks/X.framework/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper',
-  '  500   201    8192 /opt/homebrew/bin/robosled'
+  ps(1, 0, 20480, '/sbin/launchd'),
+  ps(100, 1, 921600, '/Applications/Orca.app/Contents/MacOS/Orca'),
+  ps(101, 100, 102400, '/Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper'),
+  ps(200, 100, 409600, 'claude', '2.1.354'), // its file is named by its version
+  ps(201, 200, 4096, '-zsh', 'zsh'),
+  ps(202, 201, 8192, 'robosled'),
+  ps(203, 202, 3145728, 'node'),
+  ps(204, 200, 716800, '/opt/homebrew/bin/node'),
+  ps(300, 100, 307200, 'node'),
+  ps(400, 1, 2097152, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
+  ps(401, 400, 1048576, '/Applications/Google Chrome.app/Contents/Frameworks/X.framework/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper'),
+  ps(500, 201, 8192, 'robosled')
 ].join('\n')
 const ARGS = [
   '  203 node /w/web-app/node_modules/.bin/vitest.mjs run --token=SECRET',
@@ -28,9 +31,9 @@ const ARGS = [
 ].join('\n')
 
 const reading = (more: Partial<Reading> = {}): Reading => ({
-  procs: parsePs(PS, ARGS),
+  procs: parsePs(PS, scriptNames(ARGS)),
   cwds: { 200: '/Users/me/dev/web-app/.claude/worktrees/fix-login', 300: '/Users/me/dev/api' },
-  memory: { totalMib: 16 * GB, usedMib: 13 * GB, swapMib: 2 * GB, level: 'normal' },
+  memory: { totalMib: 16 * GB, usedMib: 13 * GB, swapMib: 2 * GB, compressedMib: 0, level: 'normal' },
   robosled: { state: 'absent' },
   ...more
 })
@@ -42,7 +45,7 @@ const ticket = (more = {}) => ({
 })
 const status = (more = {}) => ({
   schema: 1, holds: [hold()], tickets: [ticket()], sent: [], watch: { level: 'green' },
-  mem: { free_mib: 2 * GB, machine_mib: 16 * GB, headroom_mib: 4 * GB }, ...more
+  mem: { free_mib: 2 * GB, admits_mib: 0, machine_mib: 16 * GB, headroom_mib: 4 * GB }, ...more
 })
 const withStatus = (more = {}) => view(reading({ robosled: { state: 'ok', status: status(more) } }))
 
@@ -51,20 +54,24 @@ test('sizes and times read as people say them', () => {
   assert.deepEqual([4, 59, 60, 600, 3600, 8100, 200000].map(duration), ['4 s', '59 s', '1 min', '10 min', '1 h', '2 h 15 min', '2 d'])
 })
 
-test('ps lines keep paths with spaces, and only a script name of the arguments', () => {
-  const procs = parsePs(PS, ARGS)
-  assert.equal(procs.length, 12)
-  assert.equal(procs.find((p) => p.pid === 401)?.path.endsWith('/Google Chrome Helper'), true)
-  assert.equal(procs.find((p) => p.pid === 203)?.script, 'vitest')
-  assert.equal(procs.find((p) => p.pid === 204)?.script, 'tsserver')
-  assert.equal(JSON.stringify(procs).includes('SECRET'), false)
+test('a program goes by its app, its script or the name the kernel has, never by its arguments', () => {
+  const name = (own: string, kernel?: string, args = '') => parsePs(ps(7, 1, 1024, own, kernel), scriptNames(args))[0].name
+  assert.equal(name('/Applications/My App.app/Contents/Frameworks/My App Helper.app/Contents/MacOS/My App Helper'), 'My App')
+  assert.equal(name('/Applications/Яндекс Музыка.app/Contents/MacOS/Яндекс Музыка', 'Яндекс М\uFFFD'), 'Яндекс Музыка')
+  assert.equal(name('/System/x/com.apple.Virtualization.VirtualMachine'), 'Virtual machine')
+  assert.equal(name('mcp-proxy-for-aws-cli'), 'mcp-proxy-for-aws-cli')
+  assert.equal(name('npm run x --pw=SECRET', 'node', '7 npm run x --pw=SECRET'), 'node')
+  for (const own of ['tool --token=SECRET', '/usr/bin/tool --token=SECRET', 'tool-SECRET', 'mcp-proxy-for-aws-cli --key SECRET', '/x/tool --key SECRET /Applications/A.app/b']) {
+    assert.equal(JSON.stringify(parsePs(ps(7, 1, 1024, own, own.includes('mcp') ? 'mcp-proxy-for-aw' : 'tool'), new Map())).includes('SECRET'), false, own)
+  }
+  assert.deepEqual(interpreters([ps(1, 0, 1, 'npm exec x', 'node'), ps(2, 0, 1, 'node-gyp'), ps(3, 0, 1, '/x/Python.app/Contents/MacOS/Python')].join('\n')), [1, 3])
 })
 
-test('an option value of an interpreter is not taken for its script', () => {
-  const script = (args: string) => parsePs('7 1 1 /usr/bin/node', `7 ${args}`)[0].script
-  assert.equal(script('node -e "secret()"'), undefined)
-  assert.equal(script('node --require /x/hook.js /w/app.js'), undefined)
-  assert.equal(script('node'), undefined)
+test('of the arguments only the name of a file is taken', () => {
+  const script = (args: string) => scriptNames(`7 ${args}`).get(7)
+  assert.equal(script('node /x/.bin/vitest run --a SECRET'), 'vitest')
+  assert.equal(script('/usr/bin/python3.14 --x=y app/serve.py SECRET'), 'serve')
+  for (const args of ['node -e "secret()"', 'node --require /x/hook.js /w/app.js', 'node', 'bun run dev', 'deno run x.ts', 'node /Users/me/My App/server.js', 'node --title=my SECRET /x/a.js', 'npm run x.js']) assert.equal(script(args), undefined, args)
 })
 
 test('memory in use on a Mac is app, wired and compressed memory', () => {
@@ -79,12 +86,6 @@ Pages occupied by compressor:                 128.
   assert.equal(parseVmStat('nothing'), undefined)
 })
 
-test('memory in use on Linux is what is not available', () => {
-  const text = 'MemTotal: 16777216 kB\nMemFree: 1 kB\nMemAvailable: 1048576 kB\nSwapTotal: 4194304 kB\nSwapFree: 3145728 kB\n'
-  assert.deepEqual(parseMeminfo(text), { totalMib: 16384, usedMib: 15360, swapMib: 1024, level: 'tight' })
-  assert.equal(parseMeminfo('MemTotal: 1 kB'), undefined)
-})
-
 test('a worktree belongs to its project', () => {
   assert.equal(projectOf('/Users/me/dev/web-app/.claude/worktrees/fix-login'), 'web-app')
   assert.equal(projectOf('/Users/me/dev/api/'), 'api')
@@ -94,15 +95,15 @@ test('a worktree belongs to its project', () => {
 
 test('an agent counts what it started, once, under the outermost agent', () => {
   const nested: Proc[] = [
-    { pid: 1, ppid: 0, rssMib: 1, path: '/sbin/launchd' },
-    { pid: 2, ppid: 1, rssMib: 100, path: '/x/claude' },
-    { pid: 3, ppid: 2, rssMib: 50, path: '/x/codex' },
-    { pid: 4, ppid: 3, rssMib: 10, path: '/bin/zsh' }
+    { pid: 1, ppid: 0, rssMib: 1, name: 'launchd' },
+    { pid: 2, ppid: 1, rssMib: 100, name: 'claude', agent: 'Claude Code' },
+    { pid: 3, ppid: 2, rssMib: 50, name: 'codex', agent: 'Codex' },
+    { pid: 4, ppid: 3, rssMib: 10, name: 'zsh' }
   ]
   const roots = agentSessions(nested)
   assert.deepEqual([...roots].map(([pid, root]) => [pid, root.pid]), [[2, 2], [3, 2], [4, 2]])
   // Two processes that name each other as parent end the walk.
-  assert.equal(agentSessions([{ pid: 8, ppid: 9, rssMib: 1, path: 'a' }, { pid: 9, ppid: 8, rssMib: 1, path: 'b' }]).size, 0)
+  assert.equal(agentSessions([{ pid: 8, ppid: 9, rssMib: 1, name: 'a' }, { pid: 9, ppid: 8, rssMib: 1, name: 'b' }]).size, 0)
 })
 
 test('without Robosled: agents by project, then apps, then the rest, adding up to the memory in use', () => {
@@ -113,7 +114,7 @@ test('without Robosled: agents by project, then apps, then the rest, adding up t
   ])
   assert.deepEqual(v.apps.map((a) => [a.title, a.mib]), [['Google Chrome', 3072], ['Orca', 1000]])
   assert.deepEqual(v.rest.map((x) => [x.key, x.mib]), [['system', 13 * GB - 4192 - 300 - 3072 - 1000]])
-  assert.deepEqual([v.jobs, v.waiting, v.robosled, v.freeMib], [[], [], 'absent', undefined])
+  assert.deepEqual([v.jobs, v.waiting, v.robosled, v.admitsMib], [[], [], 'absent', undefined])
 })
 
 test('an answer is plain data, as Orca requires between worker and panel', () => {
@@ -121,7 +122,7 @@ test('an answer is plain data, as Orca requires between worker and panel', () =>
 })
 
 test('sessions of one agent in one project are one row', () => {
-  const procs = parsePs(PS + '\n600 100 102400 /Users/me/.local/bin/claude', ARGS)
+  const procs = parsePs(`${PS}\n${ps(600, 100, 102400, 'claude')}`, scriptNames(ARGS))
   const v = view(reading({ procs, cwds: { 200: '/d/web-app', 600: '/d/web-app' } }))
   assert.equal(v.agents[0].title, 'Claude Code in web-app')
   assert.equal(v.agents[0].mib, 4292)
@@ -132,7 +133,7 @@ test('a command of Robosled is a row of its own, with its agent, and is not coun
   const v = withStatus()
   assert.deepEqual(v.jobs, [{ key: 'h1', title: 'vitest@web-app', mib: 3080, detail: 'Claude Code · 10 min · may use up to 4.2 GB' }])
   assert.deepEqual(v.agents.map((a) => [a.title, a.mib]), [['Claude Code in web-app', 1112], ['Codex in api', 300]])
-  assert.deepEqual([v.usedMib, v.freeMib, v.robosled], [12 * GB, 2 * GB, 'ok'])
+  assert.deepEqual([v.usedMib, v.admitsMib, v.robosled], [12 * GB, 0, 'ok'])
 })
 
 test('a command says what is special about it', () => {
@@ -140,9 +141,14 @@ test('a command says what is special about it', () => {
   assert.equal(detail({ quiet: true }), 'Claude Code · 10 min · runs alone · may use up to 4.2 GB')
   assert.equal(detail({ need_mib: 3000 }), 'Claude Code · 10 min')
   assert.equal(detail({ pid: 999, need_mib: 0 }), '10 min')
-  assert.equal(detail({ container: true, footprint_mib: 0 }), 'Claude Code · 10 min · in containers · 4.2 GB set aside')
-  assert.equal(withStatus({ holds: [hold({ container: true, footprint_mib: 0 })] }).jobs[0].mib, undefined)
+  assert.equal(detail({ container: true, need_mib: 3000 }), 'Claude Code · 10 min · without its containers')
   assert.equal(withStatus({ holds: [hold({ label: '' })] }).jobs[0].title, 'a command')
+})
+
+test('a command that also uses containers keeps its own memory', () => {
+  const v = withStatus({ holds: [hold({ container: true })] })
+  assert.equal(v.jobs[0].mib, 3080)
+  assert.equal(v.rest[0].mib, withStatus().rest[0].mib)
 })
 
 test('why a command waits', () => {
@@ -179,7 +185,7 @@ test('an answer this version cannot read leaves the system view', () => {
   }
   assert.equal(view(reading({ robosled: { state: 'silent' } })).robosled, 'silent')
   // No budget to read: the system's own figure stands.
-  assert.deepEqual([withStatus({ mem: null }).usedMib, withStatus({ mem: null }).freeMib], [13 * GB, undefined])
+  assert.deepEqual([withStatus({ mem: null }).usedMib, withStatus({ mem: null }).admitsMib], [13 * GB, undefined])
 })
 
 test('names from outside cannot reorder or break a line', () => {
@@ -194,11 +200,11 @@ test('compressed memory is named, and never more than what is left', () => {
 })
 
 test('a long list ends with what is left out', () => {
-  const procs = Array.from({ length: 9 }, (_, i) => ({ pid: 10 + i, ppid: 1, rssMib: 900 - i * 100, path: `/Applications/App${i}.app/x` }))
+  const procs = Array.from({ length: 9 }, (_, i) => ({ pid: 10 + i, ppid: 1, rssMib: 900 - i * 100, name: `App${i}` }))
   const v = view(reading({ procs, cwds: {} }))
   assert.deepEqual(v.apps.map((a) => a.title), ['App0', 'App1', 'App2', 'App3', 'App4', 'Smaller programs'])
   assert.equal(v.apps[5].mib, 400 + 300 + 200 + 100)
   assert.equal(v.rest[0].mib, 13 * GB - 4500)
   // Shared memory counted twice can exceed the memory in use: no negative rest.
-  assert.equal(view(reading({ procs, cwds: {}, memory: { totalMib: 9000, usedMib: 100, swapMib: 0, level: 'normal' } })).rest.length, 0)
+  assert.equal(view(reading({ procs, cwds: {}, memory: { totalMib: 9000, usedMib: 100, swapMib: 0, compressedMib: 0, level: 'normal' } })).rest.length, 0)
 })

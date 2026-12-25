@@ -1,6 +1,6 @@
 # What Uses My RAM
 
-A panel for [Orca](https://github.com/stablyai/orca) that answers one question: what takes this computer's memory now?
+A panel for [Orca](https://github.com/stablyai/orca) that answers one question: what takes this Mac's memory now?
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/with-robosled-dark.png">
@@ -19,16 +19,18 @@ It only shows. It stops, starts and changes nothing.
 ## Why it asks for full access
 
 Orca has one permission for a plugin that runs any program at all, and calls it full access. This plugin needs it to ask the
-system who uses the memory. Every 5 seconds while you see the panel it runs `ps`, `vm_stat`, `sysctl`, `lsof` and
-`robosled status --json`, or reads `/proc` on Linux. It changes nothing, writes no file and opens no network connection.
+system who uses the memory. Every 10 seconds while you see the panel it runs `ps`, `vm_stat`, `sysctl` and
+`robosled status --json`, and `lsof` when a new agent has started. It changes nothing, writes no file and opens no network connection.
 [SECURITY.md](SECURITY.md) lists each program, what is read and where to check it.
 
 ## Good to know
 
-- Needs Orca 1.4.248 or later on macOS or Linux. It shows the computer Orca runs on, not the machines you reach through it.
+- Needs Orca 1.4.248 or later on macOS. It shows the Mac that Orca runs on, not the machines you reach through it.
 - 1 GB is 1024 MB, as in Activity Monitor.
-- An app's figure is its memory in RAM. Programs share some of it and each counts it, so the rows can come to a little
-  more than the total. On a Mac, compressed memory is a row of its own, because the system does not say here whose it is.
+- The mark beside the total is the Mac's own memory pressure. It can be "Normal" with little memory free.
+- An app's figure is its memory in RAM. Each program also counts what it shares with others, and the files it has mapped,
+  such as a local model's. The total has the first once and the second not at all, so the rows can come to more than the total.
+- Compressed memory is a row of its own, because `ps` does not say whose it is.
 
 ## Work on it
 
