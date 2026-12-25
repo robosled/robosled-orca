@@ -9,6 +9,7 @@
   "author": {
     "name": "robosled"
   },
+  "repository": "https://github.com/robosled/robosled-orca",
   "license": "MIT",
   "icon": "media/icon.png",
   "cover": {

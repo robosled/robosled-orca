@@ -16,6 +16,15 @@ A panel for [Orca](https://github.com/stablyai/orca) that answers one question: 
 
 It only shows. It stops, starts and changes nothing.
 
+## Install
+
+In Orca, open Settings → Plugins, choose **Add plugin → From a Git URL…** and paste `https://github.com/robosled/robosled-orca`.
+Or run:
+
+```sh
+orca plugin install robosled/robosled-orca
+```
+
 ## Why it asks for full access
 
 Orca has one permission for a plugin that runs any program at all, and calls it full access. This plugin needs it to ask the
