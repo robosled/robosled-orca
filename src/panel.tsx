@@ -57,7 +57,7 @@ const used = (row: Row) => (row.mib === undefined ? 'not measured' : row.mib ===
 function About({ state }: { state: View['robosled'] }) {
   if (state === 'ok') return null
   if (state === 'silent') return <Text size="xs" muted>Robosled is installed but did not answer, so its commands are not shown.</Text>
-  if (state === 'unreadable') return <Text size="xs" muted>This plugin cannot read this version of Robosled, so its commands are not shown.</Text>
+  if (state === 'unreadable') return <Text size="xs" muted>This plugin and this version of Robosled do not fit together, so its commands are not shown. Update both.</Text>
   return (
     <Text size="xs" muted>
       Robosled makes test runs and builds wait until the memory they need is free: <Code>brew install robosled/tap/robosled</Code>{' '}
