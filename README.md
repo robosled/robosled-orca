@@ -9,12 +9,12 @@ A panel for [Orca](https://github.com/stablyai/orca) that answers one question: 
 
 It only shows. It stops, starts and changes nothing.
 
-## What it does on your computer
+## Why it asks for full access
 
-Orca asks you to approve **full access**, because it has no smaller permission for a plugin that runs a program. This one
-runs `ps`, `vm_stat`, `sysctl` and `lsof` (on Linux it reads `/proc` in place of the last three) and `robosled status --json`,
-every 5 seconds while the panel is visible. It writes no file, opens no connection and asks Orca for no other access. Of a
-program's arguments it keeps only the name of the script that `node`, `python` and the like run. All of it is in `src/system.ts`.
+Orca has one permission for a plugin that runs any program at all, and calls it full access. This plugin needs it to ask the
+system who uses the memory. Every 5 seconds while you see the panel it runs `ps`, `vm_stat`, `sysctl`, `lsof` and
+`robosled status --json`, or reads `/proc` on Linux. It changes nothing, writes no file and opens no network connection.
+[SECURITY.md](SECURITY.md) lists each program, what is read and where to check it.
 
 ## Good to know
 
@@ -25,7 +25,8 @@ program's arguments it keeps only the name of the script that `node`, `python` a
 
 ## Work on it
 
-`npm test` needs only Node, a version that runs TypeScript (tried with 26). `orca plugin test` also runs the panel's tests, and `orca plugin dev watch .` loads
-this folder into Orca. Pictures without Orca: [tools/preview.md](tools/preview.md).
+`npm test` needs only Node, a version that runs TypeScript (tried with 26). With Orca, `orca plugin test` also runs the panel's
+tests, `orca plugin dev watch .` loads this folder, and `orca plugin shot . --scenario 'with Robosled'` takes a picture of a made-up
+machine.
 
 MIT
