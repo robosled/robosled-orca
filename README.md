@@ -2,6 +2,13 @@
 
 A panel for [Orca](https://github.com/stablyai/orca) that answers one question: what takes this computer's memory now?
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/with-robosled-dark.png">
+  <img src="media/with-robosled-light.png" alt="The panel in Orca: 28.6 GB of 32 GB in use, two running commands, two that wait and why, agents by project, and the largest apps.">
+</picture>
+
+<sub>A made-up machine, drawn by Orca.</sub>
+
 - **Agents, by project:** Claude Code, Codex, Gemini CLI and others, each with everything it started, and its largest program.
 - **Everything else:** the largest apps, compressed memory and the system, down to the total in use.
 - **With [Robosled](https://github.com/robosled/robosled):** each test run or build it runs, whose it is and how much it

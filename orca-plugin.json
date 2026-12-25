@@ -6,14 +6,55 @@
   "name": "What Uses My RAM",
   "version": "0.1.0",
   "description": "Which agent, command and app uses this computer's memory now, by project, and what waits for memory and why. Read-only; works without Robosled, and shows its running and waiting commands with it.",
-  "author": { "name": "robosled" },
+  "author": {
+    "name": "robosled"
+  },
   "license": "MIT",
-  "engines": { "orca": ">=1.4.248" },
+  "icon": "media/icon.png",
+  "cover": {
+    "path": "media/cover.png",
+    "alt": "What uses my RAM? Beside it the panel: running commands, what waits, agents by project and the largest apps, each with its memory."
+  },
+  "screenshots": [
+    {
+      "path": "media/without-robosled-light.png",
+      "alt": "The panel beside a file: memory in use, two agents by project with their largest programs, then apps, compressed memory and the system.",
+      "caption": "Agents by project, and everything else",
+      "theme": "light"
+    },
+    {
+      "path": "media/without-robosled-dark.png",
+      "alt": "The panel beside a file: memory in use, two agents by project with their largest programs, then apps, compressed memory and the system.",
+      "caption": "Agents by project, and everything else",
+      "theme": "dark"
+    },
+    {
+      "path": "media/with-robosled-light.png",
+      "alt": "The same panel with Robosled: two running commands, two that wait and why, and one that runs on another machine.",
+      "caption": "With Robosled: what runs, what waits and why",
+      "theme": "light"
+    },
+    {
+      "path": "media/with-robosled-dark.png",
+      "alt": "The same panel with Robosled: two running commands, two that wait and why, and one that runs on another machine.",
+      "caption": "With Robosled: what runs, what waits and why",
+      "theme": "dark"
+    }
+  ],
+  "engines": {
+    "orca": ">=1.4.248"
+  },
   "pluginApi": 1,
   "main": "src/worker.ts",
   "contributes": {
     "panels": [
-      { "id": "memory", "title": "What Uses My RAM", "icon": "gauge", "entry": "src/panel.tsx", "ui": "components" }
+      {
+        "id": "memory",
+        "title": "What Uses My RAM",
+        "icon": "gauge",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
     ]
   }
 }

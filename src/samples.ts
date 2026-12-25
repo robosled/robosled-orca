@@ -14,7 +14,7 @@ const procs: Proc[] = [
   claude, codex, claude2, vitest, cargo, e2e, lint, vitestRun, rustc,
   start('/usr/local/bin/node', 780, claude.pid, 'tsserver'), start('/usr/local/bin/rust-analyzer', 1500, codex.pid),
   app('Google Chrome', 3300), app('Orca', 1250), app('Slack', 640),
-  start('/System/com.apple.Virtualization.VirtualMachine', 4100), start('/usr/libexec/helperd', 900)
+  start('/System/com.apple.Virtualization.VirtualMachine', 4100), start('/usr/local/bin/postgres', 900)
 ]
 const base: Reading = {
   procs, cwds: { [claude.pid]: '/dev/web-app', [codex.pid]: '/dev/billing', [claude2.pid]: '/dev/web-app/.claude/worktrees/checkout' },
