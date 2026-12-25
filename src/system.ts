@@ -8,9 +8,10 @@ import { agentSessions, parseMeminfo, parsePs, parseVmStat, type Level, type Mem
 
 export type Run = (program: string, args: string[]) => Promise<string>
 
-const run: Run = (program, args) =>
+export const run = (program: string, args: string[], timeout = 5000): Promise<string> =>
   new Promise((resolve, reject) => {
-    execFile(program, args, { timeout: 5000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' } }, (error, stdout) => (error ? reject(error) : resolve(stdout)))
+    // SIGKILL: one that hangs may not heed SIGTERM, and the panel would wait for it for good.
+    execFile(program, args, { timeout, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' } }, (error, stdout) => (error ? reject(error) : resolve(stdout)))
   })
 
 /** Where installers put Robosled: an app started from the Dock often has only the system's PATH. */

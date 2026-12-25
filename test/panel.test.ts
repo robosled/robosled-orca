@@ -1,5 +1,6 @@
 // The panel itself, in Orca's own runtime: `orca plugin test`.
 import { assert, mockHost, mount, mountWorker, test } from 'orca/testing'
+import { mock } from 'node:test'
 import scenarios from '../src/panel.check.ts'
 import * as panel from '../src/panel.tsx'
 import * as main from '../src/worker.ts'
@@ -42,13 +43,36 @@ test('a machine that cannot be read says so, and a later answer replaces it', as
   await view.unmount()
 })
 
-test('hidden, it asks for the next turn and has nothing read', async () => {
+test('without an answer it asks again by itself, once', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    let asked = 0
+    const host = mockHost({ requests: { reading: () => { asked += 1; throw new Error('no worker') } } })
+    const view = await mount(panel, { host })
+    assert.equal(asked, 1)
+    await view.post('due', null) // the worker did answer, with an error: its call takes the timer's place
+    assert.equal(asked, 2)
+    mock.timers.tick(panel.RETRY_MS)
+    await view.settled()
+    assert.equal(asked, 3)
+    await view.unmount()
+    mock.timers.tick(panel.RETRY_MS)
+    assert.equal(asked, 3)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('hidden, it reads once to have something to show, then only while it is seen', async () => {
   const looks: boolean[] = []
-  const host = mockHost({ requests: { reading: ({ look }) => { looks.push(look); return null } } })
+  const answer = scenarios['without Robosled'].requests.reading
+  const host = mockHost({ requests: { reading: ({ look }) => { looks.push(look); return look ? answer() : null } } })
   const view = await mount(panel, { host, visible: false })
+  assert.ok(view.find({ text: 'Claude Code in web-app' }))
+  await view.post('due', null)
   await view.setVisible(true)
   await view.post('due', null)
-  assert.deepEqual(looks, [false, true])
+  assert.deepEqual(looks, [true, false, true])
   await view.unmount()
 })
 

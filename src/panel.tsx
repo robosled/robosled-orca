@@ -5,18 +5,25 @@ import './protocol.ts'
 const shown = atom<View | null>(null)
 const failure = atom('')
 
-export function setup(ctx: PanelContext): void {
+/** After a request that failed: the worker may be gone, and then no `due` comes. */
+export const RETRY_MS = 15_000
+
+export function setup(ctx: PanelContext): () => void {
+  let retry: ReturnType<typeof setTimeout> | undefined
   const ask = async (): Promise<void> => {
+    clearTimeout(retry)
     try {
-      const next = await plugin.request('reading', { look: read(ctx.visible) })
+      const next = await plugin.request('reading', { look: read(ctx.visible) || read(shown) === null })
       if (next) set(shown, next)
       set(failure, '')
     } catch (error) {
       set(failure, error instanceof Error ? error.message : 'no answer')
+      if (!ctx.signal.aborted) retry = setTimeout(ask, RETRY_MS)
     }
   }
   ctx.subscriptions.push(plugin.on('due', ask))
   void ask()
+  return () => clearTimeout(retry)
 }
 
 const LEVELS: Record<Level, [string, 'success' | 'warning' | 'danger']> = {

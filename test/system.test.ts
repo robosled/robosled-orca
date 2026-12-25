@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { mock, test } from 'node:test'
-import { askRobosled, findRobosled, macMemory, readMachine } from '../src/system.ts'
+import { askRobosled, findRobosled, macMemory, readMachine, run } from '../src/system.ts'
 import activate, { EVERY_MS } from '../src/worker.ts'
 
 test('Robosled is found where it can be run, and never by a relative path', async () => {
@@ -29,6 +29,15 @@ test('Robosled is asked for its status and nothing else', async () => {
   assert.deepEqual(await askRobosled(undefined), { state: 'absent' })
   assert.deepEqual(await askRobosled('/x', async () => 'not json'), { state: 'silent' })
   assert.deepEqual(await askRobosled('/x', async () => { throw new Error('exit 1') }), { state: 'silent' })
+})
+
+test('a program that hangs and ignores the request to stop is ended', { timeout: 10_000 }, async () => {
+  const started = Date.now()
+  const hung = (program: string, args: string[]) => run(program, args, 300)
+  // It says that it ignores the request before it hangs, so the kill cannot come first unseen.
+  const answer = await askRobosled(process.execPath, () => hung(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setTimeout(() => {}, 9000)"]))
+  assert.deepEqual(answer, { state: 'silent' })
+  assert.ok(Date.now() - started < 5000)
 })
 
 test("a Mac's pressure level and swap", async () => {
