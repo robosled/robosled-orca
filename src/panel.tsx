@@ -8,7 +8,7 @@ const failure = atom('')
 /** After a request that failed: the worker may be gone, and then no `due` comes. */
 export const RETRY_MS = 15_000
 
-export function setup(ctx: PanelContext): () => void {
+export function setup(ctx: PanelContext): void {
   let retry: ReturnType<typeof setTimeout> | undefined
   const ask = async (): Promise<void> => {
     clearTimeout(retry)
@@ -23,7 +23,6 @@ export function setup(ctx: PanelContext): () => void {
   }
   ctx.subscriptions.push(plugin.on('due', ask))
   void ask()
-  return () => clearTimeout(retry)
 }
 
 const LEVELS: Record<Level, [string, 'success' | 'warning' | 'danger']> = {

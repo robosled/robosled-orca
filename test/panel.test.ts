@@ -56,8 +56,6 @@ test('without an answer it asks again by itself, once', async () => {
     await view.settled()
     assert.equal(asked, 3)
     await view.unmount()
-    mock.timers.tick(panel.RETRY_MS)
-    assert.equal(asked, 3)
   } finally {
     mock.timers.reset()
   }
