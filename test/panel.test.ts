@@ -85,6 +85,22 @@ test('it asks once at a time, and without an answer again by itself', async () =
   }
 })
 
+test('a call that comes while it still waits for an answer is not a second question', async () => {
+  const good = scenarios['with Robosled'].requests.reading, turn = () => new Promise((resolve) => setImmediate(resolve))
+  let asked = 0, answer = (_: unknown) => {}
+  const reading = () => { asked += 1; return (asked === 1 ? good() : new Promise((resolve) => { answer = resolve })) as never }
+  const view = await mount(panel, { host: mockHost({ requests: { reading } }) })
+  const calls = [view.post('due', null)]
+  await turn()
+  assert.equal(asked, 2)
+  calls.push(view.post('due', null))
+  await turn()
+  assert.equal(asked, 2)
+  answer(good())
+  await Promise.all(calls)
+  await view.unmount()
+})
+
 test('hidden, it reads once to have something to show, then only while it is seen', async () => {
   const looks: boolean[] = []
   const answer = scenarios['without Robosled'].requests.reading

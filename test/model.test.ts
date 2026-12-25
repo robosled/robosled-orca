@@ -61,7 +61,7 @@ test('a program goes by its app, its script or the name the kernel has, never by
   assert.equal(name('/System/x/com.apple.Virtualization.VirtualMachine'), 'Virtual machine')
   assert.equal(name('mcp-proxy-for-aws-cli'), 'mcp-proxy-for-aws-cli')
   assert.equal(name('npm run x --pw=SECRET', 'node', '7 npm run x --pw=SECRET'), 'node')
-  for (const own of ['tool --token=SECRET', '/usr/bin/tool --token=SECRET', 'tool-SECRET', 'mcp-proxy-for-aws-cli --key SECRET', '/x/tool --key SECRET /Applications/A.app/b']) {
+  for (const own of ['tool --token=SECRET', '/usr/bin/tool --token=SECRET', 'tool-SECRET', 'mcp-proxy-for-aws-cli --key SECRET', '/x/tool --in /SECRET.app/b']) {
     assert.equal(JSON.stringify(parsePs(ps(7, 1, 1024, own, own.includes('mcp') ? 'mcp-proxy-for-aw' : 'tool'), new Map())).includes('SECRET'), false, own)
   }
   assert.deepEqual(interpreters([ps(1, 0, 1, 'npm exec x', 'node'), ps(2, 0, 1, 'node-gyp'), ps(3, 0, 1, '/x/Python.app/Contents/MacOS/Python')].join('\n')), [1, 3])
