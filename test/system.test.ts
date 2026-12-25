@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { mock, test } from 'node:test'
-import { askRobosled, findRobosled, macMemory, readMachine, run } from '../src/system.ts'
+import { askRobosled, findRobosled, macMemory, readMachine, readProcs, run } from '../src/system.ts'
 import activate, { EVERY_MS } from '../src/worker.ts'
 
 test('Robosled is found where it can be run, and never by a relative path', async () => {
@@ -46,6 +46,19 @@ test("a Mac's pressure level and swap", async () => {
   const m = await read('2')
   assert.deepEqual([m.usedMib, m.compressedMib, m.swapMib, m.level], [9, 3, 1536.5, 'tight'])
   assert.deepEqual([(await read('1')).level, (await read('4')).level], ['normal', 'critical'])
+})
+
+test('arguments are asked for only of the programs that run a script', async () => {
+  const calls: string[][] = []
+  const table = ' 7 1 1024 /usr/bin/node\n 8 1 2048 /usr/bin/ssh-agent\n 9 1 1024 /opt/Python.app/Contents/MacOS/Python\n'
+  const procs = await readProcs(async (_, args) => { calls.push(args); return args.includes('-p') ? ' 7 node /x/vitest.mjs run\n' : table })
+  assert.deepEqual(procs.map((p) => [p.pid, p.script]), [[7, 'vitest'], [8, undefined], [9, undefined]])
+  assert.deepEqual(calls[1], ['ww', '-o', 'pid=,args=', '-p', '7,9'])
+  // One of them has ended meanwhile, and ps says so by failing: the table stands.
+  assert.equal((await readProcs(async (_, args) => { if (args.includes('-p')) throw new Error('exit 1'); return table })).length, 3)
+  calls.length = 0
+  await readProcs(async (_, args) => { calls.push(args); return ' 8 1 2048 /usr/bin/ssh-agent' })
+  assert.equal(calls.length, 1)
 })
 
 test('this machine can be read', { skip: !['darwin', 'linux'].includes(process.platform) }, async () => {

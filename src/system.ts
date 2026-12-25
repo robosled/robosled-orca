@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process'
 import { access, constants, readFile, readlink } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
-import { agentSessions, parseMeminfo, parsePs, parseVmStat, type Level, type Memory, type Proc, type Reading, type RobosledAnswer } from './model.ts'
+import { agentSessions, base, INTERPRETER, parseMeminfo, parsePs, parseVmStat, type Level, type Memory, type Proc, type Reading, type RobosledAnswer } from './model.ts'
 
 export type Run = (program: string, args: string[]) => Promise<string>
 
@@ -75,14 +75,18 @@ async function agentFolders(procs: Proc[]): Promise<Record<number, string>> {
   return Object.fromEntries(folders)
 }
 
+export async function readProcs(ask: Run = run): Promise<Proc[]> {
+  const table = await ask('/bin/ps', ['axww', '-o', 'pid=,ppid=,rss=,comm='])
+  const scripts = parsePs(table, '').filter((p) => INTERPRETER.test(base(p.path))).map((p) => p.pid)
+  return parsePs(table, scripts.length === 0 ? '' : await ask('/bin/ps', ['ww', '-o', 'pid=,args=', '-p', scripts.join(',')]).catch(() => ''))
+}
+
 export async function readMachine(): Promise<Reading> {
   if (process.platform !== 'darwin' && process.platform !== 'linux') throw new Error('This version reads macOS and Linux only.')
-  const [table, args, memory, robosled] = await Promise.all([
-    run('/bin/ps', ['axww', '-o', 'pid=,ppid=,rss=,comm=']),
-    run('/bin/ps', ['axww', '-o', 'pid=,args=']),
+  const [procs, memory, robosled] = await Promise.all([
+    readProcs(),
     process.platform === 'darwin' ? macMemory() : linuxMemory(),
     findRobosled().then((file) => askRobosled(file))
   ])
-  const procs = parsePs(table, args)
   return { procs, cwds: await agentFolders(procs), memory, robosled }
 }

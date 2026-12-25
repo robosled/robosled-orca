@@ -40,7 +40,8 @@ const APPS: Record<string, string> = {
   'com.apple.WebKit.WebContent': 'Web pages in Safari and other apps',
   mds_stores: 'Spotlight', mds: 'Spotlight', mdworker_shared: 'Spotlight', mdworker: 'Spotlight'
 }
-const INTERPRETER = /^(node|bun|deno|python[\d.]*|ruby)$/i
+/** Programs that run a script, whose name says more than their own. */
+export const INTERPRETER = /^(node|bun|deno|python[\d.]*|ruby)$/i
 
 /** GB and MB as Activity Monitor counts them: 1 GB is 1024 MB. */
 export function size(mib: number): string {
@@ -57,7 +58,7 @@ export function duration(seconds: number): string {
   return `${Math.floor(h / 24)} d`
 }
 
-const base = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
+export const base = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 
 /** One line, without control characters or marks that turn the text around. */
 function clean(text: unknown, fallback = ''): string {
