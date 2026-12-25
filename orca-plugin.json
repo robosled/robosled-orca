@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "what-uses-memory",
+  "name": "What Uses My RAM",
+  "version": "0.1.0",
+  "description": "Which agent, command and app uses this computer's memory now, by project, and what waits for memory and why. Read-only; works without Robosled, and shows its running and waiting commands with it.",
+  "license": "MIT",
+  "engines": { "orca": ">=1.4.248" },
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      { "id": "memory", "title": "What Uses My RAM", "icon": "gauge", "entry": "src/panel.tsx", "ui": "components" }
+    ]
+  }
+}
